@@ -1,0 +1,47 @@
+name: demo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "demo/**"
+      - "src/jee_llm/answers.py"
+      - "src/jee_llm/scoring.py"
+      - "src/jee_llm/rewards.py"
+      - "dataset/samples/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: assemble site
+        run: |
+          mkdir -p _site/py
+          cp demo/index.html demo/glue.py _site/
+          cp src/jee_llm/answers.py src/jee_llm/scoring.py src/jee_llm/rewards.py _site/py/
+          cp dataset/samples/jee_style_samples.jsonl _site/samples.jsonl
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

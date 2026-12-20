@@ -5,6 +5,8 @@ LLMs on JEE Advanced style maths, physics and chemistry problems, evaluated on
 [JEEBench](https://github.com/dair-iitd/jeebench) with the real exam marking
 scheme, including negative marking.
 
+**Live demo:** https://aranya2801.github.io/JEE-LLM-Fine-tuning/
+
 The part I'm most interested in is JEE's negative marking. Most math-RL work
 uses a 0/1 correctness reward, so a confident wrong answer costs the same as
 saying nothing. In the actual exam a wrong MCQ answer costs marks, which means
@@ -150,6 +152,22 @@ verdict, for error analysis), `metrics.json` and a `report.md` with:
 `--rescore results/x/completions.jsonl` recomputes everything from saved
 completions without generating again, for when the answer checker changes.
 
+## Demo
+
+The [live demo](https://aranya2801.github.io/JEE-LLM-Fine-tuning/) doesn't
+serve a model, since none is trained yet. It runs the verifier and reward code
+in the browser instead: `answers.py`, `scoring.py` and `rewards.py` are copied
+unchanged into a static page and loaded with Pyodide. You pick one of the
+sample questions, edit a completion (wrong answer, partial multi-correct pick,
+`\boxed{SKIP}`, no final answer, LaTeX like `\frac{1}{2}`) and see the extracted
+answer, the JEE marks and what `correctness_reward`, `jee_marks_reward` and
+`format_reward` would give it. There's also a slider showing where answering
+stops being worth it under negative marking, which is the threshold RQ3 hopes
+GRPO learns.
+
+The page lives in `demo/` and `.github/workflows/pages.yml` redeploys it
+whenever those modules change, so it can't drift from the training code.
+
 ## Results
 
 Base model `Qwen2.5-7B-Instruct`, JEEBench (515 questions), 8 samples at T=0.7,
@@ -181,6 +199,7 @@ src/jee_llm/
 configs/            one yaml per stage
 scripts/            data prep, validation, preference pairs, merging, GGUF export
 tests/              unit tests + end-to-end smoke test on a tiny random model
+demo/               static browser demo of the verifier and rewards (GitHub Pages)
 ```
 
 ## Known limitations

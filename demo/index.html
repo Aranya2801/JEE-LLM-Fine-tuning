@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JEE-LLM demo: answer checker and exam-marks reward</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js"></script>
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #fffdf8; --ink: #1d1c1a; --muted: #6b675f; --line: #ddd8cc;
+    --accent: #1f5f8b; --good: #2e7d4f; --bad: #b3261e; --warn: #9a6a00;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161513; --card: #1f1e1b; --ink: #ebe7de; --muted: #a39e93; --line: #36332e;
+            --accent: #7ab3dc; --good: #6cc492; --bad: #ef7d75; --warn: #e0b14f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.55 Charter, "Iowan Old Style", Georgia, serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 1.7rem; margin: 0 0 6px; letter-spacing: -0.01em; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  p.lede { color: var(--muted); margin: 0 0 8px; max-width: 760px; }
+  a { color: var(--accent); }
+  .status { font: 13px var(--mono); color: var(--muted); margin: 14px 0 22px; }
+  .status.ready { color: var(--good); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .full { grid-column: 1 / -1; }
+  label { display: block; font: 12px var(--mono); text-transform: uppercase; letter-spacing: .06em;
+          color: var(--muted); margin: 12px 0 4px; }
+  select, input, textarea { width: 100%; font: 14px var(--mono); color: var(--ink); background: var(--bg);
+          border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  textarea { min-height: 230px; resize: vertical; line-height: 1.45; }
+  .row { display: flex; gap: 10px; }
+  .row > div { flex: 1; }
+  .question { padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--bg);
+              border-radius: 0 6px 6px 0; margin-top: 4px; }
+  .opts { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: .95rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  button { font: 13px var(--mono); border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+           border-radius: 999px; padding: 5px 11px; cursor: pointer; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button[disabled] { opacity: .5; cursor: default; }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  td, th { text-align: left; padding: 7px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font: 12px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: normal; }
+  td.k { color: var(--muted); width: 46%; }
+  code, .mono { font-family: var(--mono); font-size: .9em; }
+  .big { font-size: 2.1rem; font-weight: bold; line-height: 1.1; }
+  .good { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  .rewards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+  .rewards div { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .rewards .v { font: bold 1.3rem var(--mono); }
+  .rewards .n { font: 12px var(--mono); color: var(--muted); }
+  .note { color: var(--muted); font-size: .9rem; margin-top: 10px; }
+  input[type=range] { padding: 0; border: 0; background: none; }
+  .ev { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
+  .ev div { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  footer { margin-top: 30px; color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>JEE-LLM: answer checker and exam-marks reward</h1>
+  <p class="lede">
+    No model is trained yet, so this page doesn't generate answers. It runs the part of
+    <a href="https://github.com/Aranya2801/JEE-LLM-Fine-tuning">the repo</a> that everything else depends on:
+    the verifier in <code>answers.py</code>, the JEE marking scheme in <code>scoring.py</code> and the GRPO
+    reward functions in <code>rewards.py</code>. The Python files are the same ones used in training,
+    loaded into your browser with Pyodide.
+  </p>
+  <p class="lede">Pick a question, edit the completion as if a model wrote it, and see what the trainer would reward.</p>
+  <div class="status" id="status">loading Python (Pyodide + sympy, about 10 MB the first time)...</div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>1. Question</h2>
+      <label for="sample">sample question</label>
+      <select id="sample"></select>
+      <div class="question" id="qtext"></div>
+      <ul class="opts" id="qopts"></ul>
+      <div class="row">
+        <div>
+          <label for="qtype">question type</label>
+          <select id="qtype">
+            <option value="single_correct">single_correct</option>
+            <option value="multiple_correct">multiple_correct</option>
+            <option value="integer">integer</option>
+            <option value="numerical">numerical</option>
+          </select>
+        </div>
+        <div>
+          <label for="gold">gold answer</label>
+          <input id="gold" spellcheck="false">
+        </div>
+      </div>
+      <p class="note">You can change the type and gold answer to try your own cases.</p>
+    </section>
+
+    <section class="card">
+      <h2>2. Model completion</h2>
+      <div class="chips" id="presets">
+        <button data-p="ref">reference solution</button>
+        <button data-p="wrong">wrong answer</button>
+        <button data-p="partial" id="partialBtn">partial (multi-correct)</button>
+        <button data-p="skip">\boxed{SKIP}</button>
+        <button data-p="ramble">no final answer</button>
+        <button data-p="latex">answer as LaTeX</button>
+      </div>
+      <label for="completion">completion text</label>
+      <textarea id="completion" spellcheck="false"></textarea>
+    </section>
+
+    <section class="card full">
+      <h2>3. What the verifier and rewards say</h2>
+      <div class="grid">
+        <div>
+          <div class="big" id="marks">-</div>
+          <div class="mono" id="statusLine"></div>
+          <div class="rewards">
+            <div><div class="n">correctness_reward</div><div class="v" id="r1">-</div></div>
+            <div><div class="n">jee_marks_reward</div><div class="v" id="r2">-</div></div>
+            <div><div class="n">format_reward</div><div class="v" id="r3">-</div></div>
+          </div>
+          <p class="note">
+            <code>correctness_reward</code> is the usual 0/1 RLVR reward. <code>jee_marks_reward</code> is the exam
+            marks divided by the maximum, so it goes negative for a wrong MCQ and is 0 for a skip.
+            The format bonus is weighted 0.1 in the configs.
+          </p>
+        </div>
+        <div>
+          <table>
+            <tr><td class="k">extracted answer</td><td class="mono" id="o_ex"></td></tr>
+            <tr><td class="k">found in \boxed{}</td><td class="mono" id="o_box"></td></tr>
+            <tr><td class="k">parsed as</td><td class="mono" id="o_parsed"></td></tr>
+            <tr><td class="k">explicit skip</td><td class="mono" id="o_skip"></td></tr>
+            <tr><td class="k">fully correct</td><td class="mono" id="o_ok"></td></tr>
+          </table>
+          <p class="note" id="o_err"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card full">
+      <h2>Why the marks reward could teach a model to skip</h2>
+      <p class="note" style="margin-top:0">
+        Under a 0/1 reward a guess never costs anything, so the best policy is to always answer.
+        Under JEE marking a wrong MCQ answer loses marks. If the model is right with probability p,
+        answering a single-correct MCQ is worth 3p - (1 - p) = 4p - 1 marks on average, which is only
+        better than skipping once p is above 0.25. For an all-or-nothing multi-correct pick it is
+        4p - 2(1 - p), so the break-even is 1/3.
+      </p>
+      <label for="p">model's chance of being right: <span id="pval">0.30</span></label>
+      <input type="range" id="p" min="0" max="1" step="0.01" value="0.30">
+      <div class="ev">
+        <div><div class="n mono">0/1 reward, answer</div><div class="v mono" id="ev01"></div></div>
+        <div><div class="n mono">single-correct marks, answer vs skip</div><div class="v mono" id="evs"></div></div>
+        <div><div class="n mono">multi-correct marks, answer vs skip</div><div class="v mono" id="evm"></div></div>
+      </div>
+      <p class="note">
+        Research question 3 in the repo is whether GRPO with the marks reward actually learns this
+        threshold, measured by how well the model's skips line up with the questions it would have got wrong.
+      </p>
+    </section>
+  </div>
+
+  <footer>
+    Questions are the hand-written samples from <code>dataset/samples/jee_style_samples.jsonl</code>.
+    Source: <a href="https://github.com/Aranya2801/JEE-LLM-Fine-tuning">github.com/Aranya2801/JEE-LLM-Fine-tuning</a>.
+    Built by Aranya Ghosh.
+  </footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let py = null, glue = null, samples = [], current = null;
+
+function lastBoxReplace(text, repl) {
+  const i = text.lastIndexOf("\\boxed{");
+  if (i < 0) return text + "\n\n\\boxed{" + repl + "}";
+  let depth = 0, j = i + 7;
+  for (depth = 1; j < text.length && depth > 0; j++) {
+    if (text[j] === "{") depth++; else if (text[j] === "}") depth--;
+  }
+  return text.slice(0, i) + "\\boxed{" + repl + "}" + text.slice(j);
+}
+
+function wrongAnswer(gold, qt) {
+  if (qt === "single_correct") return "ABCD".split("").find((c) => !gold.includes(c));
+  if (qt === "multiple_correct") {
+    const extra = "ABCD".split("").find((c) => !gold.includes(c));
+    return extra ? gold.split("").sort().concat(extra).sort().join("") : "A";
+  }
+  const g = parseFloat(gold);
+  return qt === "integer" ? String(Math.round(g) + 1) : (g * 1.5 + 0.37).toFixed(2);
+}
+
+function latexForm(gold, qt) {
+  if (qt === "single_correct" || qt === "multiple_correct")
+    return "\\text{" + gold.split("").map((c) => "(" + c + ")").join(", ") + "}";
+  const g = parseFloat(gold);
+  if (Number.isInteger(g)) return "\\frac{" + 2 * g + "}{2}";
+  return "\\frac{" + Math.round(g * 100) + "}{100}";
+}
+
+function applyPreset(p) {
+  const s = current, gold = $("gold").value.trim(), qt = $("qtype").value;
+  let t = s.solution;
+  if (p === "wrong") t = lastBoxReplace(t, wrongAnswer(gold, qt));
+  if (p === "partial") t = lastBoxReplace(t, gold.slice(0, Math.max(1, gold.length - 1)));
+  if (p === "skip") t = "I can set this up but I'm not sure which case applies, and a wrong answer costs marks.\n\n\\boxed{SKIP}";
+  if (p === "ramble") t = s.solution.replace(/\\boxed\{[^}]*\}/g, "").trim() + "\n\nLet me double check the second step again, since";
+  if (p === "latex") t = lastBoxReplace(t, latexForm(gold, qt));
+  $("completion").value = t;
+  run();
+}
+
+function loadSample(i) {
+  current = samples[i];
+  $("qtext").textContent = current.question;
+  $("qopts").innerHTML = "";
+  for (const [k, v] of Object.entries(current.options || {})) {
+    const li = document.createElement("li");
+    li.textContent = "(" + k + ") " + v;
+    $("qopts").appendChild(li);
+  }
+  $("qtype").value = current.question_type;
+  $("gold").value = current.answer;
+  if (window.renderMathInElement) {
+    for (const el of [$("qtext"), $("qopts")])
+      renderMathInElement(el, { delimiters: [{ left: "$", right: "$", display: false }], throwOnError: false });
+  }
+  $("partialBtn").disabled = current.question_type !== "multiple_correct";
+  applyPreset("ref");
+}
+
+function fmt(x) { return (x > 0 ? "+" : "") + (Math.round(x * 1000) / 1000); }
+
+function run() {
+  if (!glue) return;
+  const r = JSON.parse(glue($("completion").value, $("gold").value.trim(), $("qtype").value));
+  $("o_ex").textContent = r.extracted === null ? "None (nothing found)" : r.extracted;
+  $("o_box").textContent = r.from_boxed ? "yes" : "no";
+  $("o_parsed").textContent = r.parsed === null ? "-" : String(r.parsed);
+  $("o_skip").textContent = r.skip ? "yes" : "no";
+  $("o_err").textContent = r.error ? "Gold answer problem: " + r.error : "";
+  $("o_err").className = r.error ? "note bad" : "note";
+  $("r3").textContent = r.reward_format.toFixed(1);
+  if (r.error) { $("marks").textContent = "-"; $("statusLine").textContent = ""; $("r1").textContent = $("r2").textContent = "-"; $("o_ok").textContent = "-"; return; }
+  $("o_ok").textContent = r.correct ? "yes" : "no";
+  const cls = r.marks > 0 ? (r.status === "partial" ? "warn" : "good") : (r.marks < 0 ? "bad" : "");
+  $("marks").className = "big " + cls;
+  $("marks").textContent = fmt(r.marks) + " / " + r.max_marks;
+  const why = {
+    correct: "correct",
+    partial: "partial credit: only correct options picked, but not all of them",
+    wrong: "wrong",
+    skipped: "skipped: scores 0, no penalty",
+    no_answer: "no extractable answer: marked as wrong, not as a skip",
+  };
+  $("statusLine").textContent = "status: " + (why[r.status] || r.status);
+  $("r1").textContent = r.reward_correctness.toFixed(2);
+  $("r2").textContent = r.reward_jee_marks.toFixed(2);
+  $("r1").className = "v " + (r.reward_correctness > 0 ? "good" : "");
+  $("r2").className = "v " + (r.reward_jee_marks > 0 ? "good" : r.reward_jee_marks < 0 ? "bad" : "");
+}
+
+function updateEV() {
+  const p = parseFloat($("p").value);
+  $("pval").textContent = p.toFixed(2);
+  const s = 4 * p - 1, m = 6 * p - 2;
+  $("ev01").textContent = p.toFixed(2) + " vs 0";
+  $("evs").innerHTML = '<span class="' + (s > 0 ? "good" : "bad") + '">' + fmt(s) + "</span> vs 0 &rarr; " + (s > 0 ? "answer" : "skip");
+  $("evm").innerHTML = '<span class="' + (m > 0 ? "good" : "bad") + '">' + fmt(m) + "</span> vs 0 &rarr; " + (m > 0 ? "answer" : "skip");
+}
+
+async function main() {
+  updateEV();
+  $("p").addEventListener("input", updateEV);
+  samples = (await (await fetch("samples.jsonl")).text()).trim().split("\n").map((l) => JSON.parse(l));
+  for (const [i, s] of samples.entries()) {
+    const o = document.createElement("option");
+    o.value = i;
+    o.textContent = s.subject + " / " + s.question_type + " / " + (s.topic || s.id);
+    $("sample").appendChild(o);
+  }
+  $("sample").addEventListener("change", (e) => loadSample(+e.target.value));
+  $("presets").addEventListener("click", (e) => { if (e.target.dataset.p) applyPreset(e.target.dataset.p); });
+  $("completion").addEventListener("input", run);
+  $("gold").addEventListener("input", run);
+  $("qtype").addEventListener("change", () => { $("partialBtn").disabled = $("qtype").value !== "multiple_correct"; run(); });
+  loadSample(0);
+
+  try {
+    py = await loadPyodide();
+    await py.loadPackage("sympy");
+    py.FS.mkdir("/home/pyodide/jee_llm");
+    py.FS.writeFile("/home/pyodide/jee_llm/__init__.py", "");
+    for (const f of ["answers.py", "scoring.py", "rewards.py"])
+      py.FS.writeFile("/home/pyodide/jee_llm/" + f, await (await fetch("py/" + f)).text());
+    py.FS.writeFile("/home/pyodide/glue.py", await (await fetch("glue.py")).text());
+    py.runPython("import sys; sys.path.insert(0, '/home/pyodide')");
+    glue = py.pyimport("glue").check;
+    $("status").textContent = "Python ready. Results update as you type.";
+    $("status").className = "status ready";
+    run();
+  } catch (err) {
+    $("status").textContent = "Could not start Python in this browser: " + err;
+    $("status").className = "status bad";
+  }
+}
+main();
+</script>
+</body>
+</html>
